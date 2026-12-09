@@ -1,0 +1,6 @@
+{
+  "name": "Redcap Run",
+  "description": "A 2D side-scrolling platformer with three handcrafted courses, mystery blocks, power-ups, enemy stomps, and flagpole finishes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
