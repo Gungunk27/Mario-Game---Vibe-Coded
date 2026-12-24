@@ -193,6 +193,8 @@ export interface PlatformerHud {
   bossMaxHp: number | null;
 }
 
+export type OutfitId = 'crimson' | 'emerald' | 'cobalt' | 'gilded' | 'shadow';
+
 export interface CourseSummaryData {
   courseIndex: number;
   courseName: string;
@@ -200,9 +202,17 @@ export interface CourseSummaryData {
   score: number;
   coinsCollected: number;
   livesRemaining: number;
+  deathsInStage: number;
   timeBonus: number;
   elapsedSeconds: number;
   hasNextCourse: boolean;
+}
+
+export interface LiveStatsDelta {
+  coins?: number;
+  stomps?: number;
+  gates?: number;
+  bossDefeats?: number;
 }
 
 export interface StoredPlatformerStats {
@@ -212,4 +222,12 @@ export interface StoredPlatformerStats {
   savedStageScore: number;
   savedStageCoins: number;
   muted: boolean;
+  totalCoinsCollected: number;
+  enemiesStomped: number;
+  gatesUnlocked: number;
+  bossDefeats: number;
+  flawlessClears: number;
+  clearedCourseIndices: number[];
+  fastestStageSeconds: Record<number, number>;
+  selectedOutfit: OutfitId;
 }

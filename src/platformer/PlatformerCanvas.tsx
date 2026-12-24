@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { getOutfitById } from './achievements';
 import { platformerAudio } from './audio';
 import { COURSES, T } from './levels';
 import {
@@ -11,7 +12,9 @@ import {
   EnemyUnit,
   GameState,
   KeyItem,
+  LiveStatsDelta,
   MovingPlatform,
+  OutfitId,
   PlatformerHud,
   PowerUpItem,
   SawBlade,
@@ -136,6 +139,7 @@ interface WorldRuntime {
   score: number;
   coinsCollected: number;
   lives: number;
+  deathsInStage: number;
   elapsed: number;
   checkpointReached: boolean;
   clearingTimer: number;
@@ -146,6 +150,7 @@ interface PlatformerCanvasProps {
   gameState: GameState;
   courseIndex: number;
   firstTerrain: CourseTheme;
+  outfit: OutfitId;
   bestScore: number;
   runNonce: number;
   carriedScore: number;
@@ -154,6 +159,7 @@ interface PlatformerCanvasProps {
   carriedSuper: boolean;
   touchControlsRef: React.MutableRefObject<TouchControlState>;
   onHudUpdate: (hud: PlatformerHud) => void;
+  onLiveStatsDelta: (delta: LiveStatsDelta) => void;
   onCourseClear: (summary: CourseSummaryData) => void;
   onGameOver: (finalScore: number) => void;
   onPauseRequest: () => void;
@@ -318,6 +324,7 @@ function buildWorld(
     score,
     coinsCollected: coinsCount,
     lives,
+    deathsInStage: 0,
     elapsed: 0,
     checkpointReached: false,
     clearingTimer: 0,
@@ -329,6 +336,7 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
   gameState,
   courseIndex,
   firstTerrain,
+  outfit,
   bestScore,
   runNonce,
   carriedScore,
@@ -337,6 +345,7 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
   carriedSuper,
   touchControlsRef,
   onHudUpdate,
+  onLiveStatsDelta,
   onCourseClear,
   onGameOver,
   onPauseRequest,
@@ -352,12 +361,14 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
   const propsRef = useRef({
     gameState,
     courseIndex,
+    outfit,
     bestScore,
     carriedScore,
     carriedCoins,
     carriedLives,
     carriedSuper,
     onHudUpdate,
+    onLiveStatsDelta,
     onCourseClear,
     onGameOver,
     onPauseRequest,
@@ -366,12 +377,14 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
   propsRef.current = {
     gameState,
     courseIndex,
+    outfit,
     bestScore,
     carriedScore,
     carriedCoins,
     carriedLives,
     carriedSuper,
     onHudUpdate,
+    onLiveStatsDelta,
     onCourseClear,
     onGameOver,
     onPauseRequest,
@@ -524,6 +537,7 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
       }
 
       w.lives -= 1;
+      w.deathsInStage += 1;
       platformerAudio.playHurt();
       spawnBurst(w, p.x + p.w / 2, p.y + p.h / 2, '#EF4444', 16);
 
@@ -558,6 +572,7 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
     const awardCoin = (w: WorldRuntime, x: number, y: number) => {
       w.coinsCollected += 1;
       w.score += 100;
+      propsRef.current.onLiveStatsDelta({ coins: 1 });
       if (w.coinsCollected % 25 === 0) {
         w.lives = Math.min(9, w.lives + 1);
         platformerAudio.playPowerUp();
@@ -582,6 +597,7 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
           e.alive = false;
           e.squashTimer = 0.35;
           w.score += 200;
+          propsRef.current.onLiveStatsDelta({ stomps: 1 });
           platformerAudio.playStomp();
           addPopup(w, e.x + e.w / 2, e.y, '+200', '#FDE047');
         }
@@ -641,6 +657,7 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
           }
         }
         w.blocks = w.blocks.filter((b) => b.kind !== 'gate');
+        propsRef.current.onLiveStatsDelta({ gates: 1 });
         addPopup(w, hitGate.x, hitGate.y - 16, 'GATE UNLOCKED +500', '#6EE7B7');
       } else {
         platformerAudio.playBump();
@@ -669,6 +686,7 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
             score: finalCourseScore,
             coinsCollected: w.coinsCollected,
             livesRemaining: w.lives,
+            deathsInStage: w.deathsInStage,
             timeBonus,
             elapsedSeconds: Math.floor(w.elapsed),
             hasNextCourse: w.course.index < COURSES.length - 1,
@@ -1060,6 +1078,7 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
             w.cannonballs.splice(i, 1);
             p.vy = jumpHeld ? -580 : -460;
             w.score += 200;
+            propsRef.current.onLiveStatsDelta({ stomps: 1 });
             platformerAudio.playStomp();
             spawnBurst(w, cb.x, cb.y, '#94A3B8', 8);
             addPopup(w, cb.x, cb.y - 12, '+200', '#FDE047');
@@ -1126,6 +1145,7 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
             const pts = 200 * Math.pow(2, Math.min(3, p.stompCombo - 1));
             w.score += pts;
             p.vy = jumpHeld ? -480 : -340;
+            propsRef.current.onLiveStatsDelta({ stomps: 1 });
             platformerAudio.playStomp();
             addPopup(w, e.x + e.w / 2, e.y - 8, `+${pts}`, '#FDE047');
             spawnBurst(w, e.x + e.w / 2, e.y + e.h / 2, '#FCA5A5', 6);
@@ -1238,6 +1258,7 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
                 b.defeated = true;
                 w.bossSparks = [];
                 w.score += 2000;
+                propsRef.current.onLiveStatsDelta({ bossDefeats: 1 });
                 platformerAudio.playPowerUp();
                 spawnBurst(w, b.x + b.w / 2, b.y + b.h / 2, '#F59E0B', 28);
                 addPopup(w, b.x + b.w / 2, b.y - 24, 'BARON DEFEATED! +2000', '#6EE7B7');
@@ -1840,8 +1861,13 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
         ctx.fillRect(-10 + legSwing, p.h / 2 - 7, 8, 7);
         ctx.fillRect(2 - legSwing, p.h / 2 - 7, 8, 7);
 
-        ctx.fillStyle = p.isSuper ? '#1D4ED8' : '#2563EB';
+        const outfitTheme = getOutfitById(propsRef.current.outfit);
+        ctx.fillStyle = p.isSuper ? outfitTheme.tunicColor : outfitTheme.tunicColor;
         ctx.fillRect(-p.w / 2 + 2, -2, p.w - 4, p.h / 2 - 4);
+        if (p.isSuper) {
+          ctx.fillStyle = '#FDE047';
+          ctx.fillRect(-p.w / 2 + 2, 2, p.w - 4, 3);
+        }
 
         ctx.fillStyle = '#FED7AA';
         ctx.beginPath();
@@ -1852,11 +1878,11 @@ export const PlatformerCanvas: React.FC<PlatformerCanvasProps> = ({
         const eyeX = p.facing === 1 ? 4 : -7;
         ctx.fillRect(eyeX, -p.h / 2 + 12, 3, 5);
 
-        ctx.fillStyle = '#DC2626';
+        ctx.fillStyle = outfitTheme.capColor;
         ctx.beginPath();
         ctx.roundRect(-p.w / 2, -p.h / 2, p.w, 11, 5);
         ctx.fill();
-        ctx.fillStyle = p.isSuper ? '#F59E0B' : '#991B1B';
+        ctx.fillStyle = p.isSuper ? '#F59E0B' : outfitTheme.brimColor;
         ctx.fillRect(p.facing === 1 ? 0 : -p.w / 2 - 2, -p.h / 2 + 7, p.w / 2 + 2, 4);
         ctx.restore();
       }

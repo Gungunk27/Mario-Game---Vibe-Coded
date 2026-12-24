@@ -8,17 +8,28 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Trophy,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { AchievementsModal } from './components/AchievementsModal';
+import { ResetGameModal } from './components/ResetGameModal';
+import { ACHIEVEMENTS, countUnlockedAchievements } from './platformer/achievements';
 import { platformerAudio } from './platformer/audio';
 import { COURSES } from './platformer/levels';
 import { PlatformerCanvas, TouchControlState } from './platformer/PlatformerCanvas';
-import { loadPlatformerStats, savePlatformerStats } from './platformer/storage';
+import {
+  clearPlatformerStats,
+  createDefaultPlatformerStats,
+  loadPlatformerStats,
+  savePlatformerStats,
+} from './platformer/storage';
 import {
   CourseSummaryData,
   CourseTheme,
   GameState,
+  LiveStatsDelta,
+  OutfitId,
   PlatformerHud,
   StoredPlatformerStats,
 } from './platformer/types';
@@ -84,6 +95,13 @@ export default function App() {
 
   const [summary, setSummary] = useState<CourseSummaryData | null>(null);
   const [finalGameOverScore, setFinalGameOverScore] = useState<number>(0);
+  const [showAchievements, setShowAchievements] = useState<boolean>(false);
+  const [showResetModal, setShowResetModal] = useState<boolean>(false);
+  const [achievementToast, setAchievementToast] = useState<string | null>(null);
+
+  const unlockedIdsRef = useRef<Set<string>>(
+    new Set(ACHIEVEMENTS.filter((a) => a.getProgress(stats).unlocked).map((a) => a.id))
+  );
 
   const touchControlsRef = useRef<TouchControlState>({
     left: false,
@@ -96,10 +114,57 @@ export default function App() {
     platformerAudio.setMuted(stats.muted);
   }, [stats.muted]);
 
+  // Trigger a brief toast whenever a new achievement unlocks
+  useEffect(() => {
+    const prevIds = unlockedIdsRef.current;
+    const newlyUnlocked: string[] = [];
+    const currentIds = new Set<string>();
+    for (const ach of ACHIEVEMENTS) {
+      if (ach.getProgress(stats).unlocked) {
+        currentIds.add(ach.id);
+        if (!prevIds.has(ach.id)) {
+          newlyUnlocked.push(ach.title);
+        }
+      }
+    }
+    unlockedIdsRef.current = currentIds;
+    if (newlyUnlocked.length > 0) {
+      const label =
+        newlyUnlocked.length === 1
+          ? `Achievement Unlocked: ${newlyUnlocked[0]}`
+          : `${newlyUnlocked.length} Achievements Unlocked`;
+      setAchievementToast(label);
+      const timer = window.setTimeout(() => setAchievementToast(null), 3400);
+      return () => window.clearTimeout(timer);
+    }
+  }, [stats]);
+
   const toggleMute = useCallback(() => {
     setStats((prev) => {
       const next = { ...prev, muted: !prev.muted };
       platformerAudio.setMuted(next.muted);
+      savePlatformerStats(next);
+      return next;
+    });
+  }, []);
+
+  const handleSelectOutfit = useCallback((outfitId: OutfitId) => {
+    setStats((prev) => {
+      const next = { ...prev, selectedOutfit: outfitId };
+      savePlatformerStats(next);
+      return next;
+    });
+  }, []);
+
+  const handleLiveStatsDelta = useCallback((delta: LiveStatsDelta) => {
+    setStats((prev) => {
+      const next: StoredPlatformerStats = {
+        ...prev,
+        totalCoinsCollected: prev.totalCoinsCollected + (delta.coins ?? 0),
+        enemiesStomped: prev.enemiesStomped + (delta.stomps ?? 0),
+        gatesUnlocked: prev.gatesUnlocked + (delta.gates ?? 0),
+        bossDefeats: prev.bossDefeats + (delta.bossDefeats ?? 0),
+      };
       savePlatformerStats(next);
       return next;
     });
@@ -122,7 +187,32 @@ export default function App() {
     setCarriedCoins(0);
     setCarriedLives(STAGE_STARTING_LIVES);
     setCarriedSuper(false);
+    setSummary(null);
+    setShowResetModal(false);
     setRunNonce((n) => n + 1);
+    setGameState('TITLE_MENU');
+  }, []);
+
+  const fullResetGame = useCallback(() => {
+    clearPlatformerStats();
+    unlockedIdsRef.current = new Set();
+    setStats((prev) => {
+      const fresh = createDefaultPlatformerStats(prev.muted);
+      savePlatformerStats(fresh);
+      return fresh;
+    });
+    setSelectedStartCourse(0);
+    setCourseIndex(0);
+    setFirstTerrain('meadow');
+    setCarriedScore(0);
+    setCarriedCoins(0);
+    setCarriedLives(STAGE_STARTING_LIVES);
+    setCarriedSuper(false);
+    setSummary(null);
+    setAchievementToast(null);
+    setShowResetModal(false);
+    setRunNonce((n) => n + 1);
+    setGameState('TITLE_MENU');
   }, []);
 
   const prepareChapterIntro = useCallback(
@@ -160,6 +250,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (showAchievements || showResetModal) return;
     if (gameState !== 'CHAPTER_INTRO' && gameState !== 'GAME_OVER') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Enter' || e.code === 'Space') {
@@ -173,15 +264,21 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [gameState, beginPlayingCurrent, restartCurrentStage]);
+  }, [gameState, showAchievements, showResetModal, beginPlayingCurrent, restartCurrentStage]);
+
+  const openAchievements = useCallback(() => {
+    setGameState((prev) => (prev === 'PLAYING' ? 'PAUSED' : prev));
+    setShowAchievements(true);
+  }, []);
 
   const handlePauseToggle = useCallback(() => {
+    if (showAchievements || showResetModal) return;
     setGameState((prev) => {
       if (prev === 'PLAYING') return 'PAUSED';
       if (prev === 'PAUSED') return 'PLAYING';
       return prev;
     });
-  }, []);
+  }, [showAchievements, showResetModal]);
 
   const handleCourseClear = useCallback((data: CourseSummaryData) => {
     setSummary(data);
@@ -191,6 +288,17 @@ export default function App() {
         Math.max(prev.highestUnlockedIndex, data.courseIndex + 1)
       );
       const isAdvancingSavedFrontier = data.courseIndex + 1 >= prev.highestUnlockedIndex;
+      const clearedSet = new Set(prev.clearedCourseIndices);
+      clearedSet.add(data.courseIndex);
+      const prevFastest = prev.fastestStageSeconds[data.courseIndex];
+      const nextFastest = { ...prev.fastestStageSeconds };
+      if (
+        data.elapsedSeconds > 0 &&
+        (prevFastest === undefined || data.elapsedSeconds < prevFastest)
+      ) {
+        nextFastest[data.courseIndex] = data.elapsedSeconds;
+      }
+
       const next: StoredPlatformerStats = {
         ...prev,
         bestScore: Math.max(prev.bestScore, data.score),
@@ -206,6 +314,9 @@ export default function App() {
             ? data.coinsCollected
             : prev.savedStageCoins
           : 0,
+        flawlessClears: prev.flawlessClears + (data.deathsInStage === 0 ? 1 : 0),
+        clearedCourseIndices: Array.from(clearedSet).sort((a, b) => a - b),
+        fastestStageSeconds: nextFastest,
       };
       savePlatformerStats(next);
       return next;
@@ -234,6 +345,7 @@ export default function App() {
 
   const currentCourse = COURSES[courseIndex] ?? COURSES[0];
   const isPlayableState = gameState === 'PLAYING' || gameState === 'PAUSED';
+  const unlockedAchievementCount = countUnlockedAchievements(stats);
 
   return (
     <div className="flex h-screen w-full flex-col overflow-hidden bg-[#0F172A] text-slate-100">
@@ -315,6 +427,19 @@ export default function App() {
 
           <button
             type="button"
+            onClick={openAchievements}
+            aria-label="Open achievements and unlockables"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
+            <Trophy className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+            <span className="hidden sm:inline">Achievements</span>
+            <span className="font-mono-tabular text-amber-300">
+              {unlockedAchievementCount}/{ACHIEVEMENTS.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={toggleMute}
             aria-label={stats.muted ? 'Unmute audio' : 'Mute audio'}
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
@@ -340,6 +465,7 @@ export default function App() {
           gameState={gameState}
           courseIndex={courseIndex}
           firstTerrain={firstTerrain}
+          outfit={stats.selectedOutfit}
           bestScore={stats.bestScore}
           runNonce={runNonce}
           carriedScore={carriedScore}
@@ -348,11 +474,26 @@ export default function App() {
           carriedSuper={carriedSuper}
           touchControlsRef={touchControlsRef}
           onHudUpdate={setHud}
+          onLiveStatsDelta={handleLiveStatsDelta}
           onCourseClear={handleCourseClear}
           onGameOver={handleGameOver}
           onPauseRequest={handlePauseToggle}
           onRestartRequest={restartCurrentStage}
         />
+
+        {/* Subtle Achievement Toast */}
+        {achievementToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none fixed left-1/2 top-16 z-40 -translate-x-1/2 rounded-lg border border-amber-500/60 bg-[#0B1324]/95 px-4 py-2 text-xs font-semibold text-amber-300 shadow-xl backdrop-blur-sm whitespace-nowrap"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Trophy className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              <span>{achievementToast}</span>
+            </span>
+          </div>
+        )}
 
         {/* TITLE MENU */}
         {gameState === 'TITLE_MENU' && (
@@ -403,15 +544,13 @@ export default function App() {
                   <p className="text-xs font-medium text-slate-400">
                     Story Timeline (Pass each stage to unlock the next)
                   </p>
-                  {stats.highestUnlockedIndex > 0 && (
-                    <button
-                      type="button"
-                      onClick={resetStoryProgress}
-                      className="text-xs font-medium text-slate-400 hover:text-amber-300 transition-colors whitespace-nowrap"
-                    >
-                      Reset to Stage 1-1
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowResetModal(true)}
+                    className="text-xs font-medium text-slate-400 hover:text-rose-300 transition-colors whitespace-nowrap"
+                  >
+                    Reset Game
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 rounded-lg border border-slate-800 bg-[#0A1120] p-2">
@@ -586,6 +725,13 @@ export default function App() {
                   className="inline-flex min-h-[42px] w-full items-center justify-center rounded-lg border border-slate-800 bg-transparent px-4 py-2 text-sm font-medium text-slate-300 transition-colors hover:bg-slate-800/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
                 >
                   Main Menu
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowResetModal(true)}
+                  className="inline-flex min-h-[38px] w-full items-center justify-center rounded-lg px-4 py-1.5 text-xs font-medium text-slate-400 transition-colors hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                >
+                  Reset Progress
                 </button>
               </div>
             </div>
@@ -805,6 +951,22 @@ export default function App() {
           </button>
         </div>
       </footer>
+
+      {showAchievements && (
+        <AchievementsModal
+          stats={stats}
+          onSelectOutfit={handleSelectOutfit}
+          onClose={() => setShowAchievements(false)}
+        />
+      )}
+
+      {showResetModal && (
+        <ResetGameModal
+          onResetStoryOnly={resetStoryProgress}
+          onFullReset={fullResetGame}
+          onClose={() => setShowResetModal(false)}
+        />
+      )}
     </div>
   );
 }
