@@ -12,6 +12,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { Analytics } from '@vercel/analytics/react';
 import { AchievementsModal } from './components/AchievementsModal';
 import { ResetGameModal } from './components/ResetGameModal';
 import { ACHIEVEMENTS, countUnlockedAchievements } from './platformer/achievements';
@@ -967,6 +968,8 @@ export default function App() {
           onClose={() => setShowResetModal(false)}
         />
       )}
+
+      <Analytics />
     </div>
   );
 }
